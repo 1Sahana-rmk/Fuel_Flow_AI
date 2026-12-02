@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 require("dotenv").config();
 
 const express = require("express");
@@ -22,6 +23,38 @@ app.use(cors({
 }));
 
 app.use(express.json());
+
+// --------------------
+// CV SERVICE AUTHENTICATION
+// --------------------
+
+const authenticateCV = (req, res, next) => {
+    const token = req.headers["x-cv-token"];
+    const expectedToken = process.env.CV_API_TOKEN;
+
+    if (!expectedToken) {
+        return res.status(500).json({
+            success: false,
+            message: "CV authentication is not configured"
+        });
+    }
+
+    if (
+        typeof token !== "string" ||
+        Buffer.byteLength(token) !== Buffer.byteLength(expectedToken) ||
+        !crypto.timingSafeEqual(
+            Buffer.from(token),
+            Buffer.from(expectedToken)
+        )
+    ) {
+        return res.status(401).json({
+            success: false,
+            message: "Invalid CV service token"
+        });
+    }
+
+    next();
+};
 
 // --------------------
 // AUTHENTICATION ROUTES
@@ -460,7 +493,149 @@ app.get("/api/real-stations", async (req, res) => {
         });
     }
 });
+// --------------------
+// CV OBSERVATIONS
+// --------------------
 
+app.post(
+    "/api/cv/observations",
+    authenticateCV,
+    async (req, res) => {
+        try {
+            const {
+                station_id,
+                vehicle_count,
+                stationary_count
+            } = req.body;
+
+            // Validate input
+            if (
+                !Number.isInteger(station_id) ||
+                !Number.isInteger(vehicle_count) ||
+                !Number.isInteger(stationary_count) ||
+                station_id <= 0 ||
+                vehicle_count < 0 ||
+                stationary_count < 0 ||
+                stationary_count > vehicle_count
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid CV observation data"
+                });
+            }
+
+            // Insert observation only if station exists
+            const result = await pool.query(
+                `INSERT INTO cv_observations
+                    (station_id, vehicle_count, stationary_count)
+                 SELECT $1, $2, $3
+                 WHERE EXISTS (
+                     SELECT 1 FROM stations WHERE id = $1
+                 )
+                 RETURNING *`,
+                [station_id, vehicle_count, stationary_count]
+            );
+
+            if (result.rows.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Station not found"
+                });
+            }
+
+            res.status(201).json({
+                success: true,
+                message: "CV observation stored successfully",
+                observation: result.rows[0]
+            });
+
+        } catch (error) {
+            console.error("CV observation error:", error);
+
+            res.status(500).json({
+                success: false,
+                message: "Failed to store CV observation"
+            });
+        }
+    }
+);
+
+// --------------------
+// GET LATEST CV OBSERVATION
+// --------------------
+
+app.get(
+    "/api/stations/:stationId/cv-observations/latest",
+    authenticateToken,
+    async (req, res) => {
+        try {
+            const stationId = Number(req.params.stationId);
+
+            // Validate station ID
+            if (!Number.isInteger(stationId) || stationId <= 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid station ID"
+                });
+            }
+
+            const result = await pool.query(
+                `SELECT
+                    s.id AS station_id,
+                    s.name AS station_name,
+                    cv.id AS observation_id,
+                    cv.vehicle_count,
+                    cv.stationary_count,
+                    cv.captured_at
+                 FROM stations s
+                 LEFT JOIN LATERAL (
+                     SELECT
+                         id,
+                         vehicle_count,
+                         stationary_count,
+                         captured_at
+                     FROM cv_observations
+                     WHERE station_id = s.id
+                     ORDER BY captured_at DESC, id DESC
+                     LIMIT 1
+                 ) cv ON TRUE
+                 WHERE s.id = $1`,
+                [stationId]
+            );
+
+            if (result.rows.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Station not found"
+                });
+            }
+
+            const row = result.rows[0];
+
+            res.json({
+                success: true,
+                station_id: row.station_id,
+                station_name: row.station_name,
+                latest_observation: row.observation_id
+                    ? {
+                        id: row.observation_id,
+                        vehicle_count: row.vehicle_count,
+                        stationary_count: row.stationary_count,
+                        captured_at: row.captured_at
+                    }
+                    : null
+            });
+
+        } catch (error) {
+            console.error("Latest CV observation error:", error);
+
+            res.status(500).json({
+                success: false,
+                message: "Failed to fetch CV observation"
+            });
+        }
+    }
+);
 // --------------------
 // 404 HANDLER
 // --------------------
