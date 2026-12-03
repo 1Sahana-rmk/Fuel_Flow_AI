@@ -406,7 +406,7 @@ console.log("NEARBY OSM STATIONS:", nearbyStations)
                 {searchLoading
                   ? "Finding stations..."
                   : "Explore Nearby Stations"}
-                <span className="button-arrow">â†—</span>
+                <span className="button-arrow">↗</span>
               </button>
 
               <button
@@ -416,12 +416,12 @@ console.log("NEARBY OSM STATIONS:", nearbyStations)
               >
                 {locationLoading
                   ? "Detecting location..."
-                  : "âŒ– Detect my location"}
+                  : "⌖ Detect my location"}
               </button>
             </div>
 
             <div className="location-status">
-              <div className="status-icon">âŒ–</div>
+              <div className="status-icon">⌖</div>
 
               <div className="status-content">
                 <span className="status-label">
@@ -467,7 +467,7 @@ console.log("NEARBY OSM STATIONS:", nearbyStations)
             </div>
 
             <div className="floating-card floating-card-top">
-              <span className="floating-icon">âŒ–</span>
+              <span className="floating-icon">⌖</span>
               <div>
                 <strong>Location based</strong>
                 <small>Discovery</small>
@@ -475,7 +475,7 @@ console.log("NEARBY OSM STATIONS:", nearbyStations)
             </div>
 
             <div className="floating-card floating-card-bottom">
-              <span className="floating-icon lime-icon">â†—</span>
+              <span className="floating-icon lime-icon">↗</span>
               <div>
                 <strong>Find your route</strong>
                 <small>Navigate smarter</small>
@@ -580,34 +580,36 @@ console.log("NEARBY OSM STATIONS:", nearbyStations)
             </p>
           </div>
 
-          <div className="feature-grid">
-            <article className="feature-card">
-              <div className="feature-icon icon-green">âŒ–</div>
-              <h3>Nearby Discovery</h3>
-              <p>
-                Discover fuel stations around your current location
-                with location-based search.
-              </p>
-            </article>
+          
+<div className="feature-grid">
+  <article className="feature-card">
+    <div className="feature-icon icon-green">⌖</div>
+    <h3>Nearby Discovery</h3>
+    <p>
+      Discover fuel stations around your current location
+      with location-based search.
+    </p>
+  </article>
 
-            <article className="feature-card">
-              <div className="feature-icon icon-lime">â†—</div>
-              <h3>Distance Insights</h3>
-              <p>
-                Understand how far stations are from you and
-                choose your destination.
-              </p>
-            </article>
+  <article className="feature-card">
+    <div className="feature-icon icon-lime">↗</div>
+    <h3>Distance Insights</h3>
+    <p>
+      Understand how far stations are from you and
+      choose your destination.
+    </p>
+  </article>
 
-            <article className="feature-card">
-              <div className="feature-icon icon-dark">âž¤</div>
-              <h3>Easy Navigation</h3>
-              <p>
-                Open directions to your selected station
-                directly through Google Maps.
-              </p>
-            </article>
-          </div>
+  <article className="feature-card">
+    <div className="feature-icon icon-dark">➤</div>
+    <h3>Easy Navigation</h3>
+    <p>
+      Open directions to your selected station
+      directly through Google Maps.
+    </p>
+  </article>
+</div>
+```
         </section>
       </main>
 
@@ -616,7 +618,7 @@ console.log("NEARBY OSM STATIONS:", nearbyStations)
           FuelFlow AI
         </a>
         <p>Making every fuel stop a smarter stop.</p>
-        <span>Â© 2026 FuelFlow AI</span>
+        <span>© 2026 FuelFlow AI</span>
       </footer>
     </div>
   )

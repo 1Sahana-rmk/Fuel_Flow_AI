@@ -106,7 +106,7 @@ function StationCard({ station, distance, onNavigate, onViewDetails }) {
           type="button"
           onClick={() => onViewDetails(station, distance)}
         >
-          View Details â†’
+          View Details ↗
         </button>
 
         <button
@@ -114,7 +114,7 @@ function StationCard({ station, distance, onNavigate, onViewDetails }) {
           onClick={() => onNavigate(station)}
           type="button"
         >
-          Navigate to Station â†—
+          Navigate to Station ↗
         </button>
       </div>
     </article>

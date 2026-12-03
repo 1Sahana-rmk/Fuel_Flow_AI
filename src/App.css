@@ -1254,3 +1254,9 @@ main {
     min-height: 95px;
   }
 }
+
+.booking-section {
+  display: flex;
+  gap: 12px;
+  align-items:center;
+}
