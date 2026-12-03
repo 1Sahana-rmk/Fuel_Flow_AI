@@ -6,6 +6,7 @@ import {
   getOperatorDashboard,
   getOperatorStations,
   getOperatorQueue,
+   updateOperatorQueue,
 } from "../api/operatorApi";
 
 function Icon({ name, size = 20 }) {
@@ -80,7 +81,7 @@ function Icon({ name, size = 20 }) {
   return <svg {...common}>{icons[name]}</svg>;
 }
 
-function OperatorDashboard() {
+function OperatorDashboard({ onLogout }) {
   const [vehicleCount, setVehicleCount] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -120,24 +121,55 @@ useEffect(() => {
     fetchOperatorData();
 }, []);
 
-  const handleSubmit = () => {
-    if (vehicleCount.trim() === "") {
-      setError("Please enter the vehicle count.");
-      setSuccess("");
-      return;
-    }
+  const handleSubmit = async () => {
+  if (vehicleCount.trim() === "") {
+    setError("Please enter the vehicle count.");
+    setSuccess("");
+    return;
+  }
 
-    const count = Number(vehicleCount);
+  const count = Number(vehicleCount);
 
-    if (!Number.isInteger(count) || count < 0) {
-      setError("Enter a valid non-negative whole number.");
-      setSuccess("");
-      return;
-    }
+  if (!Number.isInteger(count) || count < 0) {
+    setError("Enter a valid non-negative whole number.");
+    setSuccess("");
+    return;
+  }
 
+  const token = sessionStorage.getItem("token");
+  const stationId = stationData[0]?.id;
+
+  if (!token) {
+    setError("Please log in again. Authentication token not found.");
+    setSuccess("");
+    return;
+  }
+
+  if (!stationId) {
+    setError("No assigned station found.");
+    setSuccess("");
+    return;
+  }
+
+  try {
     setError("");
-    setSuccess("Vehicle count is valid. Ready for backend submission.");
-  };
+    setSuccess("");
+
+    const response = await updateOperatorQueue(
+      stationId,
+      count,
+      token
+    );
+
+    const updatedQueue = await getOperatorQueue(token);
+    setQueueData(updatedQueue.queue);
+
+    setSuccess(response.message || "Queue updated successfully.");
+    setVehicleCount("");
+  } catch (error) {
+    setError(error.message || "Failed to update vehicle count.");
+  }
+};
 
   const handleVehicleChange = (event) => {
     setVehicleCount(event.target.value);
@@ -218,6 +250,21 @@ useEffect(() => {
               <strong>Operator</strong>
               <span>Station staff</span>
             </div>
+            <button
+  type="button"
+  onClick={onLogout}
+  style={{
+    marginLeft: "16px",
+    padding: "9px 14px",
+    borderRadius: "8px",
+    border: "1px solid #d1d5db",
+    background: "white",
+    cursor: "pointer",
+    fontWeight: "600"
+  }}
+>
+  Logout
+</button>
           </div>
         </header>
 

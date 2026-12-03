@@ -10,7 +10,7 @@ import {
   getAdminBookings,
 } from "../api/adminApi";
 
-function AdminDashboard() {
+function AdminDashboard({ onLogout }) {
   const [activeTab, setActiveTab] = useState("home");
   const [adminData, setAdminData] = useState(null);
 const [usersData, setUsersData] = useState([]);
@@ -195,6 +195,21 @@ useEffect(() => {
                 <strong>Administrator</strong>
                 <span>Admin account</span>
               </div>
+              <button
+  type="button"
+  onClick={onLogout}
+  style={{
+    marginLeft: "16px",
+    padding: "9px 14px",
+    borderRadius: "8px",
+    border: "1px solid #d1d5db",
+    background: "white",
+    cursor: "pointer",
+    fontWeight: "600"
+  }}
+>
+  Logout
+</button>
             </div>
           </div>
         </header>
