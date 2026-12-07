@@ -1,20 +1,41 @@
 
 import { useState } from "react"
 import StationCard from "./components/StationCard"
+import StationDetails from "./components/StationDetails"
+import AuthPage from "./AuthPage"
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:5000"
 
 function App() {
+  const [selectedStation, setSelectedStation] = useState(null)
+  const [selectedDistance, setSelectedDistance] = useState(null)
+  const [authToken, setAuthToken] = useState(
+  () => sessionStorage.getItem("authToken") || ""
+)
   const [userLocation, setUserLocation] = useState(null)
   const [locationLoading, setLocationLoading] = useState(false)
   const [locationError, setLocationError] = useState("")
+  const [isLoggedIn, setIsLoggedIn] = useState(
+  () => !!sessionStorage.getItem("authToken")
+)
 
+const [loggedInUser, setLoggedInUser] = useState(
+  () => sessionStorage.getItem("userName") || ""
+)
   const [stations, setStations] = useState([])
   const [sortOrder, setSortOrder] = useState("nearest")
   const [searchLoading, setSearchLoading] = useState(false)
   const [searchError, setSearchError] = useState("")
   const [hasSearched, setHasSearched] = useState(false)
+
+
+  const handleViewDetails = (station, distance) => {
+  setSelectedStation(station)
+  setSelectedDistance(distance)
+  window.scrollTo({ top: 0, behavior: "smooth" })
+}
+
 
   // Detect location and convert coordinates into a readable place name
   const requestLocation = () => {
@@ -120,7 +141,7 @@ function App() {
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
   }
 
-  // Fetch nearby stations
+  // Fetch stations from PostgreSQL and real nearby station data
   const findStations = async () => {
     if (!userLocation) {
       setSearchError("Please detect your location before searching.")
@@ -133,25 +154,139 @@ function App() {
     setHasSearched(false)
 
     try {
-      const url = new URL(`${API_BASE_URL}/api/real-stations`)
+      const realStationsUrl = new URL(
+        `${API_BASE_URL}/api/real-stations`
+      )
 
-      url.searchParams.set("lat", userLocation.latitude)
-      url.searchParams.set("lon", userLocation.longitude)
+      realStationsUrl.searchParams.set("lat", userLocation.latitude)
+      realStationsUrl.searchParams.set("lon", userLocation.longitude)
 
-      const response = await fetch(url.toString())
+      // Fetch both sources independently
+      const [databaseResult, realResult] = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/stations`).then((response) => {
+          if (!response.ok) {
+            throw new Error(`Database API returned HTTP ${response.status}`)
+          }
+          return response.json()
+        }),
 
-      if (!response.ok) {
-        throw new Error(`Server returned HTTP ${response.status}`)
+        fetch(realStationsUrl.toString()).then((response) => {
+          if (!response.ok) {
+            throw new Error(`Real stations API returned HTTP ${response.status}`)
+          }
+          return response.json()
+        }),
+      ])
+
+      let databaseStations = []
+      let nearbyStations = []
+
+      // Read PostgreSQL station records
+      if (databaseResult.status === "fulfilled") {
+        const data = databaseResult.value
+
+        if (data.success && Array.isArray(data.stations)) {
+          databaseStations = data.stations
+        } else {
+          console.error("Unexpected database station response:", data)
+        }
+      } else {
+        console.error(
+          "Database station error:",
+          databaseResult.reason
+        )
       }
 
-      const data = await response.json()
+      // Read real nearby station records
+      if (realResult.status === "fulfilled") {
+        const data = realResult.value
 
-      if (!Array.isArray(data)) {
-        throw new Error("Unexpected station data.")
+        if (Array.isArray(data)) {
+          nearbyStations = data
+        } else {
+          console.error("Unexpected real station response:", data)
+        }
+      } else {
+        console.error(
+          "Real station error:",
+          realResult.reason
+        )
       }
 
-      setStations(data)
+      // Combine both sources without obvious duplicates
+      
+
+
+      // Keep only database stations within 30 km
+      const nearbyDatabaseStations = databaseStations.filter((station) => {
+        const distance = calculateDistance(
+          userLocation.latitude,
+          userLocation.longitude,
+          Number(station.latitude),
+          Number(station.longitude)
+        )
+
+        return distance !== null && distance <= 30
+      })
+
+      // Start with nearby database stations
+      const combinedStations = [...nearbyDatabaseStations]
+
+      // Add nearby OpenStreetMap stations without duplicates
+      nearbyStations.forEach((station) => {
+        const duplicate = combinedStations.some((existing) => {
+          const sameOsmId =
+            existing.osm_id != null &&
+            String(existing.osm_id) === String(station.id)
+
+          const existingName = existing.name?.trim().toLowerCase()
+          const newName = station.name?.trim().toLowerCase()
+
+          const sameName =
+            existingName &&
+            newName &&
+            existingName === newName
+
+          const existingLat = Number(existing.latitude)
+          const existingLon = Number(existing.longitude)
+          const newLat = Number(station.latitude)
+          const newLon = Number(station.longitude)
+
+          const sameLocation =
+            Number.isFinite(existingLat) &&
+            Number.isFinite(existingLon) &&
+            Number.isFinite(newLat) &&
+            Number.isFinite(newLon) &&
+            Math.abs(existingLat - newLat) < 0.00001 &&
+            Math.abs(existingLon - newLon) < 0.00001
+
+          return sameOsmId || sameName || sameLocation
+        })
+
+        if (!duplicate) {
+          combinedStations.push({
+            ...station,
+            source: "osm",
+            osm_id: String(station.id),
+          })
+        }
+      })
+
+
+      
+
+      setStations(combinedStations)
       setHasSearched(true)
+
+      // Show an error only if both sources failed
+      if (
+        databaseResult.status === "rejected" &&
+        realResult.status === "rejected"
+      ) {
+        setSearchError(
+          "Unable to load stations from the server. Please try again later."
+        )
+      }
     } catch (error) {
       console.error("Station search failed:", error)
 
@@ -164,33 +299,64 @@ function App() {
   }
 
   // Navigate to a selected station
-  const navigateToStation = (station) => {
-    const latitude = Number(station.latitude)
-    const longitude = Number(station.longitude)
+ 
+const navigateToStation = (station) => {
+  const latitude = Number(station.latitude)
+  const longitude = Number(station.longitude)
 
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-      alert("Valid location coordinates are unavailable.")
-      return
-    }
-
-    const destination = `${latitude},${longitude}`
-
-    const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`
-
-    window.open(mapsUrl, "_blank", "noopener,noreferrer")
+  if (
+    station.latitude == null ||
+    station.longitude == null ||
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude)
+  ) {
+    alert("Valid station coordinates are unavailable.")
+    return
   }
+
+  // Get the customer's current GPS location
+  const originLat = userLocation?.latitude
+  const originLon = userLocation?.longitude
+
+  if (
+    originLat == null ||
+    originLon == null ||
+    !Number.isFinite(Number(originLat)) ||
+    !Number.isFinite(Number(originLon))
+  ) {
+    alert("Please detect your current location first.")
+    return
+  }
+
+  const origin = `${originLat},${originLon}`
+  const destination = `${latitude},${longitude}`
+
+  const mapsUrl =
+    `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=driving`
+
+  window.open(mapsUrl, "_blank", "noopener,noreferrer")
+}
+
 
   // Calculate distances and sort stations
   const sortedStations = stations
-    .map((station) => ({
-      ...station,
-      calculatedDistance: calculateDistance(
-        userLocation?.latitude,
-        userLocation?.longitude,
-        Number(station.latitude),
-        Number(station.longitude)
-      ),
-    }))
+    .map((station) => {
+      const latitude =
+        station.latitude == null ? NaN : Number(station.latitude)
+
+      const longitude =
+        station.longitude == null ? NaN : Number(station.longitude)
+
+      return {
+        ...station,
+        calculatedDistance: calculateDistance(
+          userLocation?.latitude ?? NaN,
+          userLocation?.longitude ?? NaN,
+          latitude,
+          longitude
+        ),
+      }
+    })
     .sort((a, b) => {
       if (sortOrder === "nearest") {
         return (
@@ -202,6 +368,21 @@ function App() {
       return 0
     })
 
+  // Show login page if user is not logged in
+ if (!isLoggedIn) {
+  return (
+    <AuthPage
+      onLogin={(user, token) => {
+  sessionStorage.setItem("authToken", token)
+  sessionStorage.setItem("userName", user.name)
+
+  setLoggedInUser(user.name)
+  setAuthToken(token)
+  setIsLoggedIn(true)
+}}
+    />
+  )
+}
   return (
     <div className="app">
       <header className="header">
@@ -216,6 +397,19 @@ function App() {
           <a href="#home">Home</a>
           <a href="#stations">Stations</a>
           <a href="#about">About</a>
+          <button
+            className="logout-button"
+            onClick={() => {
+  sessionStorage.removeItem("authToken")
+  sessionStorage.removeItem("userName")
+
+  setIsLoggedIn(false)
+  setLoggedInUser("")
+  setAuthToken("")
+}}
+          >
+            Logout
+          </button>
         </nav>
       </header>
 
@@ -223,6 +417,10 @@ function App() {
         {/* HOME SECTION */}
         <section className="hero">
           <div className="hero-content">
+            <p className="welcome-user">
+              Welcome, {loggedInUser}!
+            </p>
+
             <div className="hero-tag">
               <span className="tag-dot"></span>
               SMART FUEL DISCOVERY
@@ -329,47 +527,9 @@ function App() {
           </div>
         </section>
 
-        {/* ABOUT SECTION */}
-        <section className="feature-section" id="about">
-          <div className="section-heading">
-            <span className="eyebrow">BUILT FOR YOUR JOURNEY</span>
-            <h2>A better way to refuel.</h2>
-            <p>
-              Everything you need to make your next fuel stop easier.
-            </p>
-          </div>
 
-          <div className="feature-grid">
-            <article className="feature-card">
-              <div className="feature-icon icon-green">⌖</div>
-              <h3>Nearby Discovery</h3>
-              <p>
-                Discover fuel stations around your current location
-                with location-based search.
-              </p>
-            </article>
 
-            <article className="feature-card">
-              <div className="feature-icon icon-lime">↗</div>
-              <h3>Distance Insights</h3>
-              <p>
-                Understand how far stations are from you and
-                choose your destination.
-              </p>
-            </article>
-
-            <article className="feature-card">
-              <div className="feature-icon icon-dark">➤</div>
-              <h3>Easy Navigation</h3>
-              <p>
-                Open directions to your selected station
-                directly through Google Maps.
-              </p>
-            </article>
-          </div>
-        </section>
-
-        {/* STATIONS SECTION - ALWAYS RENDERED */}
+        {/* STATIONS SECTION */}
         <section className="stations" id="stations">
           <div className="section-heading results-heading">
             <span className="eyebrow">LOCATION SEARCH</span>
@@ -422,18 +582,74 @@ function App() {
                 </select>
               </div>
 
-              <div className="station-list">
-                {sortedStations.map((station, index) => (
-                  <StationCard
-                    key={station.id ?? index}
-                    station={station}
-                    distance={station.calculatedDistance}
-                    onNavigate={navigateToStation}
-                  />
-                ))}
-              </div>
+              {selectedStation ? (
+  <StationDetails
+    station={{
+      ...selectedStation,
+      distance: selectedDistance,
+    }}
+    authToken={authToken}
+    onBack={() => {
+      setSelectedStation(null)
+      setSelectedDistance(null)
+    }}
+  />
+) : (
+  <div className="station-list">
+    {sortedStations.map((station, index) => (
+      <StationCard
+        key={station.id ?? index}
+        station={station}
+        distance={station.calculatedDistance}
+        onNavigate={navigateToStation}
+        onViewDetails={handleViewDetails}
+      />
+    ))}
+  </div>
+)}
             </>
           )}
+        </section>
+        {/* ABOUT SECTION */}
+        <section className="feature-section" id="about">
+          <div className="section-heading">
+            <span className="eyebrow">BUILT FOR YOUR JOURNEY</span>
+            <h2>A better way to refuel.</h2>
+            <p>
+              Everything you need to make your next fuel stop easier.
+            </p>
+          </div>
+
+          
+<div className="feature-grid">
+  <article className="feature-card">
+    <div className="feature-icon icon-green">⌖</div>
+    <h3>Nearby Discovery</h3>
+    <p>
+      Discover fuel stations around your current location
+      with location-based search.
+    </p>
+  </article>
+
+  <article className="feature-card">
+    <div className="feature-icon icon-lime">↗</div>
+    <h3>Distance Insights</h3>
+    <p>
+      Understand how far stations are from you and
+      choose your destination.
+    </p>
+  </article>
+
+  <article className="feature-card">
+    <div className="feature-icon icon-dark">➤</div>
+    <h3>Easy Navigation</h3>
+    <p>
+      Open directions to your selected station
+      directly through Google Maps.
+    </p>
+  </article>
+</div>
+```
         </section>
       </main>
 
