@@ -49,8 +49,6 @@ function StationCard({ station, distance, onNavigate, onViewDetails }) {
         )}
       </div>
 
-
-
       {showDetails && (
         <div className="station-expanded-details">
           <h4>Station Information</h4>

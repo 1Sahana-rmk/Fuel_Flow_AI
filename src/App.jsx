@@ -3,6 +3,8 @@ import { useState } from "react"
 import StationCard from "./components/StationCard"
 import StationDetails from "./components/StationDetails"
 import AuthPage from "./AuthPage"
+import OperatorDashboard from "./operator-admin/OperatorDashboard"
+import AdminDashboard from "./operator-admin/AdminDashboard"
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:5000"
@@ -10,32 +12,60 @@ const API_BASE_URL =
 function App() {
   const [selectedStation, setSelectedStation] = useState(null)
   const [selectedDistance, setSelectedDistance] = useState(null)
+
   const [authToken, setAuthToken] = useState(
-  () => sessionStorage.getItem("authToken") || ""
-)
+    () =>
+      sessionStorage.getItem("authToken") ||
+      sessionStorage.getItem("token") ||
+      ""
+  )
+
   const [userLocation, setUserLocation] = useState(null)
   const [locationLoading, setLocationLoading] = useState(false)
   const [locationError, setLocationError] = useState("")
-  const [isLoggedIn, setIsLoggedIn] = useState(
-  () => !!sessionStorage.getItem("authToken")
-)
 
-const [loggedInUser, setLoggedInUser] = useState(
-  () => sessionStorage.getItem("userName") || ""
-)
+  const [isLoggedIn, setIsLoggedIn] = useState(
+    () =>
+      !!(
+        sessionStorage.getItem("authToken") ||
+        sessionStorage.getItem("token")
+      )
+  )
+
+  const [userRole, setUserRole] = useState(
+    () => sessionStorage.getItem("userRole") || ""
+  )
+
+  const [loggedInUser, setLoggedInUser] = useState(
+    () => sessionStorage.getItem("userName") || ""
+  )
+
   const [stations, setStations] = useState([])
+
   const [sortOrder, setSortOrder] = useState("nearest")
   const [searchLoading, setSearchLoading] = useState(false)
   const [searchError, setSearchError] = useState("")
   const [hasSearched, setHasSearched] = useState(false)
 
+  // Logout user and clear session information
+  const handleLogout = () => {
+    sessionStorage.removeItem("authToken")
+    sessionStorage.removeItem("token")
+    sessionStorage.removeItem("userName")
+    sessionStorage.removeItem("userRole")
 
+    setIsLoggedIn(false)
+    setLoggedInUser("")
+    setAuthToken("")
+    setUserRole("")
+  }
+
+  // View selected station details
   const handleViewDetails = (station, distance) => {
-  setSelectedStation(station)
-  setSelectedDistance(distance)
-  window.scrollTo({ top: 0, behavior: "smooth" })
-}
-
+    setSelectedStation(station)
+    setSelectedDistance(distance)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
 
   // Detect location and convert coordinates into a readable place name
   const requestLocation = () => {
@@ -167,6 +197,7 @@ const [loggedInUser, setLoggedInUser] = useState(
           if (!response.ok) {
             throw new Error(`Database API returned HTTP ${response.status}`)
           }
+
           return response.json()
         }),
 
@@ -174,6 +205,7 @@ const [loggedInUser, setLoggedInUser] = useState(
           if (!response.ok) {
             throw new Error(`Real stations API returned HTTP ${response.status}`)
           }
+
           return response.json()
         }),
       ])
@@ -191,10 +223,7 @@ const [loggedInUser, setLoggedInUser] = useState(
           console.error("Unexpected database station response:", data)
         }
       } else {
-        console.error(
-          "Database station error:",
-          databaseResult.reason
-        )
+        console.error("Database station error:", databaseResult.reason)
       }
 
       // Read real nearby station records
@@ -207,15 +236,11 @@ const [loggedInUser, setLoggedInUser] = useState(
           console.error("Unexpected real station response:", data)
         }
       } else {
-        console.error(
-          "Real station error:",
-          realResult.reason
-        )
+        console.error("Real station error:", realResult.reason)
       }
 
-      // Combine both sources without obvious duplicates
-      
-
+      console.log("DATABASE STATIONS:", databaseStations)
+      console.log("NEARBY OSM STATIONS:", nearbyStations)
 
       // Keep only database stations within 30 km
       const nearbyDatabaseStations = databaseStations.filter((station) => {
@@ -272,9 +297,6 @@ const [loggedInUser, setLoggedInUser] = useState(
         }
       })
 
-
-      
-
       setStations(combinedStations)
       setHasSearched(true)
 
@@ -298,45 +320,43 @@ const [loggedInUser, setLoggedInUser] = useState(
     }
   }
 
-  // Navigate to a selected station
- 
-const navigateToStation = (station) => {
-  const latitude = Number(station.latitude)
-  const longitude = Number(station.longitude)
+  // Navigate to a selected station using Google Maps
+  const navigateToStation = (station) => {
+    const latitude = Number(station.latitude)
+    const longitude = Number(station.longitude)
 
-  if (
-    station.latitude == null ||
-    station.longitude == null ||
-    !Number.isFinite(latitude) ||
-    !Number.isFinite(longitude)
-  ) {
-    alert("Valid station coordinates are unavailable.")
-    return
+    if (
+      station.latitude == null ||
+      station.longitude == null ||
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude)
+    ) {
+      alert("Valid station coordinates are unavailable.")
+      return
+    }
+
+    // Get the customer's current GPS location
+    const originLat = userLocation?.latitude
+    const originLon = userLocation?.longitude
+
+    if (
+      originLat == null ||
+      originLon == null ||
+      !Number.isFinite(Number(originLat)) ||
+      !Number.isFinite(Number(originLon))
+    ) {
+      alert("Please detect your current location first.")
+      return
+    }
+
+    const origin = `${originLat},${originLon}`
+    const destination = `${latitude},${longitude}`
+
+    const mapsUrl =
+      `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=driving`
+
+    window.open(mapsUrl, "_blank", "noopener,noreferrer")
   }
-
-  // Get the customer's current GPS location
-  const originLat = userLocation?.latitude
-  const originLon = userLocation?.longitude
-
-  if (
-    originLat == null ||
-    originLon == null ||
-    !Number.isFinite(Number(originLat)) ||
-    !Number.isFinite(Number(originLon))
-  ) {
-    alert("Please detect your current location first.")
-    return
-  }
-
-  const origin = `${originLat},${originLon}`
-  const destination = `${latitude},${longitude}`
-
-  const mapsUrl =
-    `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=driving`
-
-  window.open(mapsUrl, "_blank", "noopener,noreferrer")
-}
-
 
   // Calculate distances and sort stations
   const sortedStations = stations
@@ -369,20 +389,33 @@ const navigateToStation = (station) => {
     })
 
   // Show login page if user is not logged in
- if (!isLoggedIn) {
-  return (
-    <AuthPage
-      onLogin={(user, token) => {
-  sessionStorage.setItem("authToken", token)
-  sessionStorage.setItem("userName", user.name)
+  if (!isLoggedIn) {
+    return (
+      <AuthPage
+        onLogin={(user, token) => {
+          sessionStorage.setItem("authToken", token)
+          sessionStorage.setItem("token", token)
+          sessionStorage.setItem("userName", user.name)
+          sessionStorage.setItem("userRole", user.role)
 
-  setLoggedInUser(user.name)
-  setAuthToken(token)
-  setIsLoggedIn(true)
-}}
-    />
-  )
-}
+          setLoggedInUser(user.name)
+          setAuthToken(token)
+          setUserRole(user.role)
+          setIsLoggedIn(true)
+        }}
+      />
+    )
+  }
+
+  // Redirect users according to their roles
+  if (userRole === "operator") {
+    return <OperatorDashboard onLogout={handleLogout} />
+  }
+
+  if (userRole === "admin") {
+    return <AdminDashboard onLogout={handleLogout} />
+  }
+
   return (
     <div className="app">
       <header className="header">
@@ -397,16 +430,10 @@ const navigateToStation = (station) => {
           <a href="#home">Home</a>
           <a href="#stations">Stations</a>
           <a href="#about">About</a>
+
           <button
             className="logout-button"
-            onClick={() => {
-  sessionStorage.removeItem("authToken")
-  sessionStorage.removeItem("userName")
-
-  setIsLoggedIn(false)
-  setLoggedInUser("")
-  setAuthToken("")
-}}
+            onClick={handleLogout}
           >
             Logout
           </button>
@@ -446,6 +473,7 @@ const navigateToStation = (station) => {
                 {searchLoading
                   ? "Finding stations..."
                   : "Explore Nearby Stations"}
+
                 <span className="button-arrow">↗</span>
               </button>
 
@@ -527,8 +555,6 @@ const navigateToStation = (station) => {
           </div>
         </section>
 
-
-
         {/* STATIONS SECTION */}
         <section className="stations" id="stations">
           <div className="section-heading results-heading">
@@ -583,33 +609,34 @@ const navigateToStation = (station) => {
               </div>
 
               {selectedStation ? (
-  <StationDetails
-    station={{
-      ...selectedStation,
-      distance: selectedDistance,
-    }}
-    authToken={authToken}
-    onBack={() => {
-      setSelectedStation(null)
-      setSelectedDistance(null)
-    }}
-  />
-) : (
-  <div className="station-list">
-    {sortedStations.map((station, index) => (
-      <StationCard
-        key={station.id ?? index}
-        station={station}
-        distance={station.calculatedDistance}
-        onNavigate={navigateToStation}
-        onViewDetails={handleViewDetails}
-      />
-    ))}
-  </div>
-)}
+                <StationDetails
+                  station={{
+                    ...selectedStation,
+                    distance: selectedDistance,
+                  }}
+                  authToken={authToken}
+                  onBack={() => {
+                    setSelectedStation(null)
+                    setSelectedDistance(null)
+                  }}
+                />
+              ) : (
+                <div className="station-list">
+                  {sortedStations.map((station, index) => (
+                    <StationCard
+                      key={station.id ?? index}
+                      station={station}
+                      distance={station.calculatedDistance}
+                      onNavigate={navigateToStation}
+                      onViewDetails={handleViewDetails}
+                    />
+                  ))}
+                </div>
+              )}
             </>
           )}
         </section>
+
         {/* ABOUT SECTION */}
         <section className="feature-section" id="about">
           <div className="section-heading">
@@ -620,36 +647,34 @@ const navigateToStation = (station) => {
             </p>
           </div>
 
-          
-<div className="feature-grid">
-  <article className="feature-card">
-    <div className="feature-icon icon-green">⌖</div>
-    <h3>Nearby Discovery</h3>
-    <p>
-      Discover fuel stations around your current location
-      with location-based search.
-    </p>
-  </article>
+          <div className="feature-grid">
+            <article className="feature-card">
+              <div className="feature-icon icon-green">⌖</div>
+              <h3>Nearby Discovery</h3>
+              <p>
+                Discover fuel stations around your current location
+                with location-based search.
+              </p>
+            </article>
 
-  <article className="feature-card">
-    <div className="feature-icon icon-lime">↗</div>
-    <h3>Distance Insights</h3>
-    <p>
-      Understand how far stations are from you and
-      choose your destination.
-    </p>
-  </article>
+            <article className="feature-card">
+              <div className="feature-icon icon-lime">↗</div>
+              <h3>Distance Insights</h3>
+              <p>
+                Understand how far stations are from you and
+                choose your destination.
+              </p>
+            </article>
 
-  <article className="feature-card">
-    <div className="feature-icon icon-dark">➤</div>
-    <h3>Easy Navigation</h3>
-    <p>
-      Open directions to your selected station
-      directly through Google Maps.
-    </p>
-  </article>
-</div>
-```
+            <article className="feature-card">
+              <div className="feature-icon icon-dark">➤</div>
+              <h3>Easy Navigation</h3>
+              <p>
+                Open directions to your selected station
+                directly through Google Maps.
+              </p>
+            </article>
+          </div>
         </section>
       </main>
 
@@ -657,7 +682,9 @@ const navigateToStation = (station) => {
         <a href="#home" className="footer-brand">
           FuelFlow AI
         </a>
+
         <p>Making every fuel stop a smarter stop.</p>
+
         <span>© 2026 FuelFlow AI</span>
       </footer>
     </div>

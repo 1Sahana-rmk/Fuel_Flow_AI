@@ -113,8 +113,11 @@ app.get(
     async (req, res) => {
         try {
             const result = await pool.query(
-                "SELECT * FROM stations ORDER BY id ASC"
-            );
+    `SELECT * FROM stations
+     WHERE operator_id = $1
+     ORDER BY id ASC`,
+    [req.user.id]
+);
 
             res.json({
                 success: true,
@@ -143,16 +146,18 @@ app.get(
     async (req, res) => {
         try {
             const result = await pool.query(
-                `SELECT
-                    q.id,
-                    q.station_id,
-                    s.name AS station_name,
-                    q.vehicle_count,
-                    q.estimated_wait_minutes
-                 FROM queue_data q
-                 JOIN stations s ON q.station_id = s.id
-                 ORDER BY q.id ASC`
-            );
+    `SELECT
+        q.id,
+        q.station_id,
+        s.name AS station_name,
+        q.vehicle_count,
+        q.estimated_wait_minutes
+     FROM queue_data q
+     JOIN stations s ON q.station_id = s.id
+     WHERE s.operator_id = $1
+     ORDER BY q.id ASC`,
+    [req.user.id]
+);
 
             res.json({
                 success: true,
@@ -169,6 +174,72 @@ app.get(
         }
     }
 );
+
+// --------------------
+// OPERATOR QUEUE UPDATE
+// --------------------
+
+app.patch(
+    "/api/operator/queue/:stationId",
+    authenticateToken,
+    authorizeRoles("operator"),
+    async (req, res) => {
+        try {
+            const stationId = Number(req.params.stationId);
+            const vehicleCount = req.body.vehicle_count;
+
+            if (!Number.isInteger(stationId) || stationId <= 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid station ID"
+                });
+            }
+
+            if (!Number.isInteger(vehicleCount) || vehicleCount < 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Vehicle count must be a non-negative whole number"
+                });
+            }
+
+            const result = await pool.query(
+                `INSERT INTO queue_data
+                    (station_id, vehicle_count, updated_at)
+                 SELECT id, $2, CURRENT_TIMESTAMP
+                 FROM stations
+                 WHERE id = $1 AND operator_id = $3
+                 ON CONFLICT (station_id)
+                 DO UPDATE SET
+                    vehicle_count = EXCLUDED.vehicle_count,
+                    updated_at = CURRENT_TIMESTAMP
+                 RETURNING *`,
+                [stationId, vehicleCount, req.user.id]
+            );
+
+            if (result.rowCount === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Station not found or not assigned to you"
+                });
+            }
+
+            res.json({
+                success: true,
+                message: "Queue updated successfully",
+                queue: result.rows[0]
+            });
+
+        } catch (error) {
+            console.error("Operator queue update error:", error);
+
+            res.status(500).json({
+                success: false,
+                message: "Failed to update queue"
+            });
+        }
+    }
+);
+
 
 // --------------------
 // ADMIN DASHBOARD
