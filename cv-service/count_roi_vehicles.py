@@ -1,34 +1,93 @@
+import os
+import urllib.request
+import urllib.error
 import cv2
 import json
+import numpy as np
 from ultralytics import YOLO
 
 VIDEO_PATH = "traffic_sample.mp4"
 MODEL_PATH = "yolo11s.pt"
 ROI_PATH = "roi_coordinates.json"
+# Backend configuration
+BACKEND_URL = "http://localhost:5000/api/cv/observations"
+
+STATION_ID = 1
+
+SEND_INTERVAL_SECONDS = 5
+
+CV_API_TOKEN = os.getenv("CV_API_TOKEN")
+
+def send_cv_observation(vehicle_count, stationary_count):
+
+    if not CV_API_TOKEN:
+        print("CV API token is missing.")
+        return
+
+    payload = {
+        "station_id": STATION_ID,
+        "vehicle_count": vehicle_count,
+        "stationary_count": stationary_count
+    }
+
+    data = json.dumps(payload).encode("utf-8")
+
+    request = urllib.request.Request(
+        BACKEND_URL,
+        data=data,
+        headers={
+            "Content-Type": "application/json",
+            "x-cv-token": CV_API_TOKEN
+        },
+        method="POST"
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+
+            result = json.loads(response.read().decode("utf-8"))
+
+            print(
+                "CV observation sent:",
+                result["observation"]
+            )
+
+    except urllib.error.HTTPError as error:
+        print("Backend HTTP error:", error.code)
+
+    except urllib.error.URLError as error:
+        print("Backend connection error:", error.reason)
+
+    except Exception as error:
+        print("CV API error:", error)
+
 
 # Load ROI coordinates
 with open(ROI_PATH, "r") as file:
     roi_points = json.load(file)
 
-roi_polygon = cv2.convexHull(
-    cv2.UMat(
-        __import__("numpy").array(roi_points, dtype="int32")
-    )
-)
-
+# Convert ROI coordinates into OpenCV contour format
+roi_polygon = np.array(
+    roi_points,
+    dtype=np.int32
+).reshape((-1, 1, 2))
 # Convert polygon to NumPy array
-import numpy as np
-roi_polygon = np.array(roi_points, dtype=np.int32)
-
 # Load YOLO model
 model = YOLO(MODEL_PATH)
 
 # Get video properties
 cap = cv2.VideoCapture(VIDEO_PATH)
 
+if not cap.isOpened():
+    raise RuntimeError("Error: Could not open input video.")
+
 fps = cap.get(cv2.CAP_PROP_FPS)
 width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
 height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+if fps <= 0:
+    cap.release()
+    raise RuntimeError("Error: Invalid video FPS.")
 
 cap.release()
 
@@ -39,6 +98,8 @@ writer = cv2.VideoWriter(
     fps,
     (width, height)
 )
+if not writer.isOpened():
+    raise RuntimeError("Error: Could not create output video.")
 
 vehicle_names = {
     2: "Car",
@@ -48,6 +109,7 @@ vehicle_names = {
 }
 
 frame_number = 0
+last_sent_video_time = 0
 # Dwell-time tracking
 first_seen = {}
 last_seen = {}
@@ -56,11 +118,10 @@ last_seen = {}
 previous_centers = {}
 stationary_since = {}
 
-MOVE_THRESHOLD = 8          # pixels
-STATIONARY_THRESHOLD = 3    # seconds
-
-WAITING_THRESHOLD = 5  # seconds (temporary test threshold)
-TRACK_TIMEOUT = 1.0    # seconds allowed for temporary detection loss
+POSITION_TOLERANCE = 12
+STATIONARY_THRESHOLD = 3
+WAITING_THRESHOLD = 5
+TRACK_TIMEOUT = 1.0
 
 results = model.track(
     source=VIDEO_PATH,
@@ -121,15 +182,16 @@ for result in results:
                     stationary_since[track_id] = current_time
 
                 else:
-                    previous_center = previous_centers[track_id]
-                    dx = current_center[0] - previous_center[0]
-                    dy = current_center[1] - previous_center[1]
+                    reference_center = previous_centers[track_id]
 
-                    movement = (dx**2 + dy**2)**0.5
+                    dx = current_center[0] - reference_center[0]
+                    dy = current_center[1] - reference_center[1]
 
-                    if movement > MOVE_THRESHOLD:
+                    displacement = (dx**2 + dy**2)**0.5
+
+                    if displacement > POSITION_TOLERANCE:
+                        previous_centers[track_id] = current_center
                         stationary_since[track_id] = current_time
-                    previous_centers[track_id] = current_center
     # Remove expired tracking records
     for track_id in list(last_seen.keys()):
 
@@ -175,8 +237,16 @@ for result in results:
 
     total = len(vehicles_inside)
 
+    # Send CV observations periodically
+    if current_time - last_sent_video_time >= SEND_INTERVAL_SECONDS:
+        send_cv_observation(
+            total,
+            stationary_count
+        )
 
-    # Draw annotations
+        last_sent_video_time = current_time
+
+     # Draw annotations
     frame = result.plot()
 
     # Display total vehicles
