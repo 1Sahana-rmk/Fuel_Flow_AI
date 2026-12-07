@@ -214,12 +214,31 @@ const [loggedInUser, setLoggedInUser] = useState(
       }
 
       // Combine both sources without obvious duplicates
-      const combinedStations = [...databaseStations]
-      console.log("DATABASE STATIONS:", databaseStations)
-console.log("NEARBY OSM STATIONS:", nearbyStations)
+      
 
+
+      // Keep only database stations within 30 km
+      const nearbyDatabaseStations = databaseStations.filter((station) => {
+        const distance = calculateDistance(
+          userLocation.latitude,
+          userLocation.longitude,
+          Number(station.latitude),
+          Number(station.longitude)
+        )
+
+        return distance !== null && distance <= 30
+      })
+
+      // Start with nearby database stations
+      const combinedStations = [...nearbyDatabaseStations]
+
+      // Add nearby OpenStreetMap stations without duplicates
       nearbyStations.forEach((station) => {
         const duplicate = combinedStations.some((existing) => {
+          const sameOsmId =
+            existing.osm_id != null &&
+            String(existing.osm_id) === String(station.id)
+
           const existingName = existing.name?.trim().toLowerCase()
           const newName = station.name?.trim().toLowerCase()
 
@@ -241,17 +260,20 @@ console.log("NEARBY OSM STATIONS:", nearbyStations)
             Math.abs(existingLat - newLat) < 0.00001 &&
             Math.abs(existingLon - newLon) < 0.00001
 
-          return sameName || sameLocation
+          return sameOsmId || sameName || sameLocation
         })
-        if (!duplicate) {
-  combinedStations.push({
-    ...station,
-    source: "osm",
-    osm_id: String(station.id),
-  })
-}
 
+        if (!duplicate) {
+          combinedStations.push({
+            ...station,
+            source: "osm",
+            osm_id: String(station.id),
+          })
+        }
       })
+
+
+      
 
       setStations(combinedStations)
       setHasSearched(true)
@@ -277,26 +299,44 @@ console.log("NEARBY OSM STATIONS:", nearbyStations)
   }
 
   // Navigate to a selected station
-  const navigateToStation = (station) => {
-    const latitude = Number(station.latitude)
-    const longitude = Number(station.longitude)
+ 
+const navigateToStation = (station) => {
+  const latitude = Number(station.latitude)
+  const longitude = Number(station.longitude)
 
-    if (
-      station.latitude == null ||
-      station.longitude == null ||
-      !Number.isFinite(latitude) ||
-      !Number.isFinite(longitude)
-    ) {
-      alert("Valid location coordinates are unavailable.")
-      return
-    }
-
-    const destination = `${latitude},${longitude}`
-
-    const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`
-
-    window.open(mapsUrl, "_blank", "noopener,noreferrer")
+  if (
+    station.latitude == null ||
+    station.longitude == null ||
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude)
+  ) {
+    alert("Valid station coordinates are unavailable.")
+    return
   }
+
+  // Get the customer's current GPS location
+  const originLat = userLocation?.latitude
+  const originLon = userLocation?.longitude
+
+  if (
+    originLat == null ||
+    originLon == null ||
+    !Number.isFinite(Number(originLat)) ||
+    !Number.isFinite(Number(originLon))
+  ) {
+    alert("Please detect your current location first.")
+    return
+  }
+
+  const origin = `${originLat},${originLon}`
+  const destination = `${latitude},${longitude}`
+
+  const mapsUrl =
+    `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=driving`
+
+  window.open(mapsUrl, "_blank", "noopener,noreferrer")
+}
+
 
   // Calculate distances and sort stations
   const sortedStations = stations
